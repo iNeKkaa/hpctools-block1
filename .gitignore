@@ -1,0 +1,4 @@
+linreg
+*.o
+results/slurm_*.out
+results/rerun_icx_*.out
