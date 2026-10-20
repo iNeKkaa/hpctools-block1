@@ -7,14 +7,38 @@ else
 OPTFLAGS = -$(OPT) -march=native
 endif
 
-CFLAGS = -std=c11 -Wall -Wextra -D_DEFAULT_SOURCE $(OPTFLAGS)
-LDLIBS = -lm
-SRC = linreg.c rng.c gemm.c gemv.c gaussian.c gauss_jordan.c
+# Task 2 profiling options.
+# Empty by default, so the Task 1 build remains unchanged.
+EXTRA_CFLAGS =
+EXTRA_LDFLAGS =
+BIN = linreg
 
-linreg: $(SRC)
-	$(CC) $(CFLAGS) $(SRC) -o $@ $(LDLIBS)
+ifeq ($(DEBUG),1)
+DBGFLAGS += -g -fno-omit-frame-pointer
+endif
+
+ifeq ($(GPROF),1)
+DBGFLAGS += -pg
+endif
+
+CFLAGS = -std=c11 -Wall -Wextra -D_DEFAULT_SOURCE $(OPTFLAGS) $(DBGFLAGS) $(EXTRA_CFLAGS)
+LDFLAGS = $(EXTRA_LDFLAGS)
+LDLIBS = -lm
+
+SRC = linreg.c rng.c gemm.c gemv.c gaussian.c gauss_jordan.c
+HDR = rng.h timer.h gemm.h gemv.h gaussian.h gauss_jordan.h
+
+BUILD_CMD = $(CC) $(CFLAGS) $(SRC) -o $(BIN) $(LDFLAGS) $(LDLIBS)
+
+$(BIN): $(SRC) $(HDR) $(BIN).flags
+	$(CC) $(CFLAGS) $(SRC) -o $@ $(LDFLAGS) $(LDLIBS)
+
+$(BIN).flags: FORCE
+	@echo '$(BUILD_CMD)' | cmp -s - $@ || echo '$(BUILD_CMD)' > $@
 
 clean:
-	rm -f linreg
+	rm -f $(BIN) $(BIN).flags
 
-.PHONY: clean
+FORCE:
+
+.PHONY: clean FORCE
