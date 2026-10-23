@@ -18,22 +18,24 @@
  * Compute XtX = X^T * X.
  *
  * Only the upper triangle is computed because XtX is symmetric.
- * X is traversed row by row.
+ * X is traversed row by row and the computation is cache blocked.
  *
- * For larger matrices, the computation is split into blocks so that a
- * smaller part of XtX and a chunk of rows from X are reused in cache.
+ * restrict tells the compiler that X and XtX do not overlap.
+ * Four rows of X are accumulated during the same pass over each block.
  * ---------------------------------------------------------------------- */
-void compute_XtX(const double X[], double XtX[], int N, int p) {
+void compute_XtX(const double X[restrict],
+                 double XtX[restrict],
+                 int N, int p) {
 
   int row_bytes = p * (int)sizeof(double);
   int chunk = (row_bytes > 0) ? XTX_CHUNK_BYTES / row_bytes : 1;
+
   if (chunk < 1) {
     chunk = 1;
   }
 
   int tile = XTX_TILE;
 
-  /* Small XtX matrices do not need to be split into tiles. */
   if ((long)p * p * 4 <= (long)XTX_NO_TILE_BYTES) {
     tile = p;
   }
@@ -54,7 +56,34 @@ void compute_XtX(const double X[], double XtX[], int N, int p) {
       for (int b0 = a0; b0 < p; b0 += tile) {
         int b1 = (b0 + tile < p) ? b0 + tile : p;
 
-        for (int i = i0; i < i1; i++) {
+        int i = i0;
+
+        /* Process four rows at a time. */
+        for (; i + 3 < i1; i += 4) {
+          for (int a = a0; a < a1; a++) {
+
+            double x0 = X[i * p + a];
+            double x1 = X[(i + 1) * p + a];
+            double x2 = X[(i + 2) * p + a];
+            double x3 = X[(i + 3) * p + a];
+
+            int bstart = (b0 > a) ? b0 : a;
+
+            for (int b = bstart; b < b1; b++) {
+              double sum = XtX[a * p + b];
+
+              sum += x0 * X[i * p + b];
+              sum += x1 * X[(i + 1) * p + b];
+              sum += x2 * X[(i + 2) * p + b];
+              sum += x3 * X[(i + 3) * p + b];
+
+              XtX[a * p + b] = sum;
+            }
+          }
+        }
+
+        /* Remaining rows. */
+        for (; i < i1; i++) {
           for (int a = a0; a < a1; a++) {
             double xa = X[i * p + a];
             int bstart = (b0 > a) ? b0 : a;
