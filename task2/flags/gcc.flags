@@ -1,0 +1,27 @@
+# GCC 10.1.0 flag sets studied in Task 2. One "name=flags" per line.
+# -march=native is icelake-server on the FT3 ilk nodes.
+
+# Task 1 levels
+O2=-O2 -march=native
+O3=-O3 -march=native
+Ofast=-Ofast -march=native
+
+# What the architecture flag is worth: same level, generic x86-64 (SSE2)
+O3_generic=-O3
+
+# The vectorizer alone on top of -O2 (GCC 10 does not vectorize at -O2)
+O2_vec=-O2 -ftree-vectorize -march=native
+
+# 512-bit vectors (GCC prefers 256-bit ones for this CPU by default)
+O3_512=-O3 -march=native -mprefer-vector-width=512
+
+# Loop unrolling
+O3_unroll=-O3 -march=native -funroll-loops
+O3_512_unroll=-O3 -march=native -mprefer-vector-width=512 -funroll-loops
+
+# Link-time optimization (the kernels are in separate files)
+O3_lto=-O3 -march=native -flto
+
+# Fast-math with the same tuning options: changes the floating-point results
+Ofast_512=-Ofast -march=native -mprefer-vector-width=512
+Ofast_512_unroll=-Ofast -march=native -mprefer-vector-width=512 -funroll-loops

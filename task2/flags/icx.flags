@@ -1,0 +1,30 @@
+# ICX 2021.3.0 (LLVM-based) flag sets studied in Task 2.
+# Note: like icc, icx uses a fast floating-point model by default.
+
+# Task 1 levels
+O2=-O2 -march=native
+O3=-O3 -march=native
+Ofast=-Ofast -march=native
+
+# What the architecture flag is worth: same level, default target (SSE2)
+O3_generic=-O3
+
+# Intel's own architecture flags
+O3_xHost=-O3 -xHost
+O3_xCORE-AVX512=-O3 -xCORE-AVX512
+
+# 512-bit vectors
+O3_512=-O3 -march=native -mprefer-vector-width=512
+O3_xHost_512=-O3 -xHost -mprefer-vector-width=512
+O2_xHost_512=-O2 -xHost -mprefer-vector-width=512
+O3_zmm=-O3 -march=native -qopt-zmm-usage=high
+
+# Unrolling and interprocedural optimization
+O3_xHost_512_unroll=-O3 -xHost -mprefer-vector-width=512 -funroll-loops
+O3_xHost_512_ipo=-O3 -xHost -mprefer-vector-width=512 -ipo
+
+# Strict floating-point model: no reordering, to see what the default costs
+O3_xHost_512_precise=-O3 -xHost -mprefer-vector-width=512 -fp-model=precise
+
+# Fast-math with the same tuning options
+Ofast_xHost_512=-Ofast -xHost -mprefer-vector-width=512
