@@ -1,0 +1,6 @@
+# Selected after benchmarking on Finis Terrae III.
+# Five runs per configuration, confirmed by a second targeted campaign.
+
+gcc=-O3 -march=native -funroll-loops
+icc=-O2 -march=native
+icx=-O2 -march=native
