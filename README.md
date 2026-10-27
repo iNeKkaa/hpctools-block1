@@ -181,3 +181,9 @@ sbatch correctness.slurm
 ```
 
 `rerun_icx.slurm` is the small control job used for the two ICX cases above.
+
+## Task 2 — Profiling and optimization
+
+The profiling and optimization work is documented separately in `task2/README.md`.
+
+Task 2 includes progressive kernel optimizations, numerical validation, profiling with perf/gprof/VTune, a compiler flag study, and final benchmarks with GCC, ICC and ICX.
