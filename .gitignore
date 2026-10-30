@@ -11,3 +11,19 @@ task2/results/flags_*_bench_*/
 task2/results/flags_*_check_*/
 task2/results/profile_v0_*/
 task2/results/profile_final_*/
+
+# Task 2 generated benchmark metadata
+task2/results/*/build.log
+task2/results/*/builds.csv
+task2/results/*/environment.txt
+task2/results/*/sources.sha256
+
+# Task 2 LaTeX temporary files
+task2/report/*.aux
+task2/report/*.log
+task2/report/*.out
+
+# LaTeX temporary files
+task2/report/*.aux
+task2/report/*.log
+task2/report/*.out
