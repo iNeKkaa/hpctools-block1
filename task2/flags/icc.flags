@@ -1,0 +1,30 @@
+# ICC 2021.3.0 (classic) flag sets studied in Task 2.
+# Note: icc uses -fp-model fast=1 by default, so it may already reorder
+# floating-point operations at -O2/-O3.
+
+# Task 1 levels
+O2=-O2 -march=native
+O3=-O3 -march=native
+Ofast=-Ofast -march=native
+
+# What the architecture flag is worth: same level, default target (SSE2)
+O3_generic=-O3
+
+# Intel's own architecture flags
+O3_xHost=-O3 -xHost
+O3_xCORE-AVX512=-O3 -xCORE-AVX512
+
+# 512-bit vectors (icc targets XMM/YMM on this CPU unless told otherwise)
+O3_zmm=-O3 -march=native -qopt-zmm-usage=high
+O3_xHost_zmm=-O3 -xHost -qopt-zmm-usage=high
+O2_xHost_zmm=-O2 -xHost -qopt-zmm-usage=high
+
+# Unrolling and interprocedural optimization
+O3_xHost_zmm_unroll=-O3 -xHost -qopt-zmm-usage=high -unroll-aggressive
+O3_xHost_zmm_ipo=-O3 -xHost -qopt-zmm-usage=high -ipo
+
+# Strict floating-point model: no reordering, to see what the default costs
+O3_xHost_zmm_precise=-O3 -xHost -qopt-zmm-usage=high -fp-model precise
+
+# Fast-math with the same tuning options
+Ofast_xHost_zmm=-Ofast -xHost -qopt-zmm-usage=high

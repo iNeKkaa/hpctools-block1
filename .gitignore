@@ -2,3 +2,12 @@ linreg
 *.o
 results/slurm_*.out
 results/rerun_icx_*.out
+
+# Task 2 temporary SLURM/profiling outputs
+task2/logs/*.out
+task2/results/profile_extract.txt
+task2/results/confirm_*/
+task2/results/flags_*_bench_*/
+task2/results/flags_*_check_*/
+task2/results/profile_v0_*/
+task2/results/profile_final_*/
