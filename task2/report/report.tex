@@ -1,0 +1,667 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+
+\geometry{margin=2.2cm}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=blue
+}
+
+\title{
+    \textbf{Profiling and Optimization\\
+    of Linear Regression}\\[0.4cm]
+    \large Block 1 -- Task 2, Finis Terrae III
+}
+
+\author{Antoine Metz \and Thierry Bérard}
+\date{October 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{center}
+HPC Tools\\
+Master in High Performance Computing\\
+Universidade da Coruña -- Academic Year 2026--2027
+\end{center}
+
+\vspace{0.6cm}
+
+\section{Context}
+
+In Task 1, we implemented a multiple linear regression program based on
+the normal equations
+
+\[
+(X^T X)\beta = X^T y.
+\]
+
+The program first computes $X^T X$ using \texttt{compute\_XtX}, then
+computes $X^T y$ using \texttt{compute\_Xty}. The resulting linear
+system is solved using either Gaussian elimination or Gauss--Jordan
+elimination with partial pivoting.
+
+The measurements obtained in Task 1 showed that increasing the compiler
+optimization level had little effect on performance. The goal of Task 2
+is therefore to profile the program, identify the main bottlenecks,
+progressively optimize the implementation and measure the effect of
+each modification \cite{task}.
+
+We keep the same three configurations used in Task 1.
+
+\begin{table}[h]
+\centering
+\caption{Problem configurations.}
+\begin{tabular}{rrrr}
+\toprule
+Configuration & $N$ & $p$ & Approximate size of $X$ \\
+\midrule
+1 & 20\,000 & 50 & 8 MB \\
+2 & 50\,000 & 300 & 120 MB \\
+3 & 2\,000 & 2\,000 & 32 MB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The successive versions of the code are summarized in
+Table~\ref{tab:versions}.
+
+\begin{table}[h]
+\centering
+\caption{Successive code versions.}
+\label{tab:versions}
+\begin{tabular}{lll}
+\toprule
+Version & Modification & Commit \\
+\midrule
+V0 & Task 1 kernels (profiling build) & \texttt{52e7609} \\
+V1 & exploit symmetry of $X^T X$ & \texttt{6cb681b} \\
+V2 & traverse $X$ row by row & \texttt{ecae1ac} \\
+V3 & introduce cache blocking & \texttt{af0b4ce} \\
+V4 & add \texttt{restrict} and process four rows & \texttt{684e82d} \\
+V5 & row-major traversal in \texttt{compute\_Xty} & \texttt{950ddd5} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Commit \texttt{52e7609} only adds configurable build options required
+for profiling. The computational kernels are identical to the Task 1
+baseline at commit \texttt{28cad85}.
+
+\section{Machine and Profiling Tools}
+
+All measurements were performed on Finis Terrae III using
+\texttt{ilk} compute nodes and one CPU core per job.
+
+The nodes use Intel Xeon Platinum 8352Y processors \cite{ft3}.
+
+We use the same compiler versions as in Task 1 through the
+\texttt{cesga/2020} software environment:
+
+\begin{itemize}[nosep]
+    \item GCC 10.1.0;
+    \item ICC 2021.3.0;
+    \item ICX 2021.3.0.
+\end{itemize}
+
+The main profiling tools used in this task are those introduced during
+the course \cite{profiling,intel}:
+
+\begin{itemize}[nosep]
+    \item \texttt{perf stat};
+    \item \texttt{perf record}, \texttt{perf report} and
+          \texttt{perf annotate};
+    \item \texttt{gprof};
+    \item Intel VTune hotspot analysis;
+    \item compiler vectorization reports.
+\end{itemize}
+
+The hardware counters collected with \texttt{perf stat} include cycles,
+instructions, L1 data-cache accesses and last-level-cache accesses.
+
+The instructions-per-cycle metric is defined as
+
+\[
+IPC = \frac{\text{instructions}}{\text{cycles}}.
+\]
+
+Execution times reported in the performance tables are always measured
+without profiling tools in order to avoid profiling overhead.
+
+\section{Experimental Method}
+
+The benchmark protocol follows Task 1:
+
+\begin{itemize}[nosep]
+    \item five executions per case;
+    \item random seed 42;
+    \item noise standard deviation 0.5;
+    \item the same three problem configurations.
+\end{itemize}
+
+The median of the five runs is used in the performance analysis to
+reduce the effect of occasional disturbances on a shared compute node.
+
+For the V0--V5 comparison, all versions are executed in the same job
+using GCC and the same compilation flags:
+
+\[
+\texttt{-O3 -march=native -funroll-loops}.
+\]
+
+This allows us to isolate the effect of the source-code modifications.
+
+The final comparison between compilers uses the best flag combination
+selected experimentally for each compiler.
+
+\subsection{Numerical Correctness}
+
+Independent validation tests were added in
+\texttt{task2/tests/test\_kernels.c}.
+
+These tests compare the optimized implementations of
+\texttt{compute\_XtX} and \texttt{compute\_Xty} with independent
+reference implementations.
+
+The \texttt{check\_numeric} program additionally validates the three
+full problem configurations and both linear-system solvers.
+
+All tested final flag configurations pass the 38 kernel checks with
+GCC, ICC and ICX.
+
+Some optimizations change the order of floating-point additions.
+Small differences in the least significant digits are therefore
+expected.
+
+The observed relative differences in the computational kernels remain
+around $10^{-14}$, while the relative system residual remains around
+$10^{-15}$.
+
+For the $2000 \times 2000$ configuration, which is more numerically
+sensitive, differences between regression coefficients may reach
+approximately $10^{-7}$ without degrading the quality of the solution.
+
+\section{Profile of the Original Code}
+
+Profiling V0 immediately reveals that \texttt{compute\_XtX} dominates
+the execution.
+
+\begin{table}[h]
+\centering
+\caption{V0 profiling results with GCC.}
+\begin{tabular}{rrrrr}
+\toprule
+Configuration & IPC & L1 miss rate & LLC miss rate &
+\texttt{compute\_XtX} \\
+\midrule
+20\,000$\times$50 & 0.61 & 61.41\% & 0.07\% & 84.04\% \\
+50\,000$\times$300 & 0.40 & 91.14\% & 12.95\% & 96.93\% \\
+2\,000$\times$2\,000 & 0.69 & 96.68\% & 72.13\% & 93.47\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The $50\,000 \times 300$ case executes only 0.40 instructions per cycle
+and more than 91\% of the measured L1 data-cache accesses miss.
+
+The main issue is the loop ordering.
+
+The original implementation computes one dot product for each pair of
+columns $(a,b)$ and traverses $X$ along the row index. Since $X$ is
+stored in row-major order, consecutive accesses are far apart in
+memory.
+
+The complete matrix is therefore reread for many different column
+pairs, producing poor spatial locality and large cache-miss rates.
+
+The GCC vectorization reports also show that no loop is vectorized in
+the original versions of \texttt{gemm.c} and \texttt{gemv.c}
+\cite{vectorization}.
+
+\section{Optimizations}
+
+\subsection{V1: Symmetry of $X^T X$}
+
+The matrix $X^T X$ is symmetric. Only the upper triangular part needs
+to be computed, after which the result can be copied to the lower
+triangular part.
+
+The number of dot products is therefore reduced approximately from
+$p^2$ to
+
+\[
+\frac{p(p+1)}{2}.
+\]
+
+The measured speedups are close to two:
+
+\begin{itemize}[nosep]
+    \item 1.82 for configuration 1;
+    \item 2.00 for configuration 2;
+    \item 1.93 for configuration 3.
+\end{itemize}
+
+This modification reduces the amount of work, but does not yet solve
+the poor memory-access pattern.
+
+\subsection{V2: Row-Major Traversal}
+
+V2 reorganizes the calculation so that one row of $X$ is loaded at a
+time and its contribution is accumulated into $X^T X$.
+
+The inner loop therefore accesses contiguous elements:
+
+\begin{verbatim}
+for (int i = 0; i < N; i++)
+    for (int a = 0; a < p; a++) {
+        double xa = X[i*p + a];
+        for (int b = a; b < p; b++)
+            XtX[a*p + b] += xa * X[i*p + b];
+    }
+\end{verbatim}
+
+This is the most important optimization in the project.
+
+Compared with V1, the total execution time is further reduced by:
+
+\begin{itemize}[nosep]
+    \item $13.17\times$ for configuration 1;
+    \item $13.89\times$ for configuration 2;
+    \item $3.07\times$ for configuration 3.
+\end{itemize}
+
+The cumulative speedup over V0 already reaches approximately
+$24.0\times$, $27.7\times$ and $5.94\times$ respectively.
+
+The improvement comes mainly from much better spatial locality and from
+making the inner computation easier for the compiler to vectorize.
+
+\subsection{V3: Cache Blocking}
+
+When $p$ becomes large, $X^T X$ no longer fits entirely in the private
+caches of a core.
+
+V3 therefore processes the computation in smaller blocks. The retained
+tile size is 256 elements, with a no-tiling path for smaller matrices.
+
+The improvement is modest for the first two configurations but more
+visible for the largest one:
+
+\begin{itemize}[nosep]
+    \item configuration 1: $1.017\times$;
+    \item configuration 2: $1.064\times$;
+    \item configuration 3: $1.229\times$.
+\end{itemize}
+
+This result also illustrates that blocking is not automatically useful:
+when the working set already fits well in cache, the additional control
+logic may provide little benefit.
+
+\subsection{V4: Helping Vectorization}
+
+V4 introduces two additional changes.
+
+First, the pointers used by \texttt{compute\_XtX} are declared with
+\texttt{restrict}. This tells the compiler that the input and output
+arrays do not alias.
+
+Second, four rows of $X$ are processed together. A value of $X^T X$ can
+therefore be reused for several contributions before being written back.
+
+The additional measured speedups are:
+
+\begin{itemize}[nosep]
+    \item $1.55\times$ for configuration 1;
+    \item $2.06\times$ for configuration 2;
+    \item $1.35\times$ for configuration 3.
+\end{itemize}
+
+The final GCC vectorization report now confirms vectorized loops using
+64-byte and 32-byte vectors.
+
+\subsection{V5: Optimization of $X^T y$}
+
+Once $X^T X$ is strongly optimized, \texttt{compute\_Xty} becomes more
+visible in the profile of the smaller configurations.
+
+The same row-major traversal principle is therefore applied to this
+kernel.
+
+The additional speedup is:
+
+\begin{itemize}[nosep]
+    \item $1.46\times$ for configuration 1;
+    \item $1.11\times$ for configuration 2;
+    \item approximately $1.01\times$ for configuration 3.
+\end{itemize}
+
+The impact is small for the largest problem because the linear solver
+has already become the dominant part of execution.
+
+The GCC report also confirms vectorization of the inner loop of
+\texttt{compute\_Xty}.
+
+\section{Performance Evolution}
+
+\begin{table}[h]
+\centering
+\caption{Median total execution time with GCC.}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & V0 & V1 & V2 & V3 & V4 & V5 \\
+\midrule
+20\,000$\times$50
+& 0.3067 & 0.1683 & 0.0128 & 0.0126 & 0.0081 & 0.0055 \\
+
+50\,000$\times$300
+& 24.392 & 12.219 & 0.880 & 0.826 & 0.401 & 0.360 \\
+
+2\,000$\times$2\,000
+& 22.136 & 11.450 & 3.725 & 3.030 & 2.246 & 2.216 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The final V0 to V5 speedups are:
+
+\begin{itemize}[nosep]
+    \item $55.30\times$ for $20\,000 \times 50$;
+    \item $67.75\times$ for $50\,000 \times 300$;
+    \item $9.99\times$ for $2\,000 \times 2\,000$.
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/speedup_versions.pdf}
+\caption{Cumulative speedup of each version relative to V0.}
+\end{figure}
+
+The results clearly show that V2, which changes the memory traversal
+order, provides the largest improvement.
+
+\section{Impact on the Hardware Profile}
+
+The improvement is not only caused by executing fewer arithmetic
+operations. The processor behavior also changes significantly.
+
+For the $50\,000 \times 300$ configuration with GCC:
+
+\begin{itemize}[nosep]
+    \item the number of cycles drops from 56.2 billion to 2.45 billion;
+    \item IPC increases from 0.40 to 1.68;
+    \item the L1 miss rate falls from 91.14\% to 7.64\%;
+    \item the share of \texttt{compute\_XtX} falls from 96.93\% to
+          36.57\%.
+\end{itemize}
+
+For the $2000 \times 2000$ configuration, the change in hotspot is even
+more important.
+
+In V0, \texttt{compute\_XtX} represents 93.47\% of the sampled profile.
+
+In V5 with GCC, it represents only 25.44\%, while Gaussian elimination
+accounts for 68.23\%.
+
+With ICC, the solver accounts for approximately 77.54\%.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/hotspots_2000x2000.pdf}
+\caption{Hotspot distribution for the $2000\times2000$ configuration.}
+\end{figure}
+
+The optimization therefore moves the main bottleneck from the
+construction of $X^T X$ to the solution of the linear system.
+
+\section{Compiler Optimization Flags}
+
+Compiler options were studied only after the main source-level
+optimizations had been implemented \cite{compiler}.
+
+Several combinations were tested for each compiler, and a second
+targeted benchmark was used to confirm the best candidates.
+
+The final selected options are:
+
+\begin{table}[h]
+\centering
+\caption{Selected compiler optimization flags.}
+\begin{tabular}{ll}
+\toprule
+Compiler & Options \\
+\midrule
+GCC & \texttt{-O3 -march=native -funroll-loops} \\
+ICC & \texttt{-O2 -march=native} \\
+ICX & \texttt{-O2 -march=native} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The results show that the most aggressive optimization level is not
+necessarily the fastest.
+
+For GCC, \texttt{-O3 -march=native -funroll-loops} gives the most robust
+performance over the three configurations.
+
+For ICC, \texttt{-O2 -march=native} performs consistently well and is
+selected instead of the more aggressive variants.
+
+For ICX, \texttt{-O2} and \texttt{-Ofast} are close, but
+\texttt{-O2 -march=native} is more consistent and avoids the more
+aggressive floating-point transformations enabled by
+\texttt{-Ofast}.
+
+Forcing 512-bit vectors did not improve performance in our measurements.
+The ICC reports also indicate that the compiler may prefer XMM/YMM
+vectors on this processor.
+
+\section{Final Results}
+
+The final implementation is benchmarked using the selected flag set for
+each compiler.
+
+\begin{table}[h]
+\centering
+\caption{Final median total time with Gaussian elimination.}
+\begin{tabular}{rrrr}
+\toprule
+Configuration & GCC & ICC & ICX \\
+\midrule
+20\,000$\times$50
+& 0.005493 & \textbf{0.004514} & 0.005331 \\
+
+50\,000$\times$300
+& 0.358734 & \textbf{0.230231} & 0.291618 \\
+
+2\,000$\times$2\,000
+& 2.589301 & \textbf{2.528950} & 2.707510 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+ICC obtains the lowest median execution time in all three configurations.
+
+The largest relative difference appears for the
+$50\,000 \times 300$ case: GCC takes approximately 1.56 times the ICC
+execution time, while ICX takes approximately 1.27 times the ICC time.
+
+For the largest configuration, the three compilers become much closer
+because a large fraction of the execution time is now spent in the
+solver, which was not optimized in this task.
+
+The same trend is observed with Gauss--Jordan.
+
+\begin{table}[h]
+\centering
+\caption{Final median total time with Gauss--Jordan elimination.}
+\begin{tabular}{rrrr}
+\toprule
+Configuration & GCC & ICC & ICX \\
+\midrule
+20\,000$\times$50
+& 0.005428 & \textbf{0.004416} & 0.005103 \\
+
+50\,000$\times$300
+& 0.362174 & \textbf{0.231062} & 0.294148 \\
+
+2\,000$\times$2\,000
+& 3.968807 & \textbf{3.890335} & 3.963923 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For the first two configurations, the construction of the normal
+equations still dominates, so the solver choice has little impact on
+total execution time.
+
+For the $2000 \times 2000$ problem, Gauss--Jordan is significantly more
+expensive because the solution of the $2000\times2000$ system itself is
+now a major part of the execution time.
+
+\section{Limitations}
+
+The main limitation of the final program is now the linear solver.
+
+For the $2000 \times 2000$ configuration, profiling attributes
+approximately 68\% of the sampled cycles to the Gaussian solver with
+GCC and approximately 78\% with ICC.
+
+According to Amdahl's law, further optimization of
+\texttt{compute\_XtX} alone can therefore provide only limited
+additional speedup.
+
+A natural next step would be to optimize the solver itself, for example
+using a blocked implementation or an optimized numerical library.
+
+The experiments are also performed on a shared HPC system. Although all
+jobs request the same \texttt{ilk} node type, background load and the
+physical node may vary between jobs.
+
+Finally, the blocking parameters were selected specifically for the FT3
+architecture and are not guaranteed to be optimal on another system.
+
+\section{Versions and Reproducibility}
+
+The main commits produced during Task 2 are:
+
+\begin{table}[h]
+\centering
+\caption{Main Task 2 commits.}
+\small
+\begin{tabular}{ll}
+\toprule
+Commit & Modification \\
+\midrule
+\texttt{52e7609} & configurable profiling build options \\
+\texttt{206c757} & isolated Task 2 benchmark runner \\
+\texttt{5aa0b17} & independent numerical kernel tests \\
+\texttt{1231933} & cross-compiler correctness jobs \\
+\texttt{fd6a133} & perf, gprof, VTune and vectorization jobs \\
+\texttt{6cb681b} & exploit symmetry in $X^T X$ \\
+\texttt{ecae1ac} & row-major traversal of $X$ \\
+\texttt{af0b4ce} & cache blocking \\
+\texttt{684e82d} & restrict and four-row processing \\
+\texttt{950ddd5} & row-major traversal of $X^T y$ \\
+\texttt{3a86715} & compiler flag sets \\
+\texttt{69f1f3c} & final compiler flag selection \\
+\texttt{9b57ade} & final benchmark and profiling results \\
+\texttt{56a5860} & Task 2 documentation \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The scripts required to reproduce the experiments are located in
+\texttt{task2/scripts} and \texttt{task2/slurm}.
+
+The main summary files used in this report are:
+
+\begin{itemize}[nosep]
+    \item \texttt{results/versions\_summary.csv};
+    \item \texttt{results/flags\_summary.csv};
+    \item \texttt{results/flags\_confirmation.csv};
+    \item \texttt{results/final\_summary.csv};
+    \item \texttt{results/profile\_summary.csv}.
+\end{itemize}
+
+\section*{Conclusion}
+
+Profiling shows that the main performance problem in the Task 1 program
+was not the solver itself or the compiler optimization level, but the
+memory-access order used in \texttt{compute\_XtX}.
+
+Exploiting symmetry first provides a speedup close to two, but the
+row-major loop reordering introduced in V2 is the decisive
+optimization because it transforms the memory accesses to $X$ into
+mostly contiguous accesses.
+
+Cache blocking, \texttt{restrict}, four-row processing and the
+optimization of \texttt{compute\_Xty} provide additional improvements.
+
+With GCC, the total execution time is eventually reduced by a factor of
+approximately 55 for $20\,000\times50$, 68 for
+$50\,000\times300$ and 10 for $2000\times2000$.
+
+The profiling counters confirm the reason for the improvement: the L1
+miss rate drops significantly, IPC increases and the optimized loops
+become vectorized.
+
+For the largest configuration, the main hotspot eventually becomes the
+linear solver. The optimization process therefore moves the bottleneck
+instead of only marginally accelerating the original bottleneck.
+
+Finally, the compiler study shows that optimization flags must be
+measured rather than assumed. In our final experiments, ICC with
+\texttt{-O2 -march=native} provides the best median execution time for
+all six final compiler/solver comparisons.
+
+\begin{thebibliography}{9}
+
+\bibitem{task}
+D. Andrade and E. J. Padrón,
+\textit{Block 1 -- Task 2: Profiling and Optimization},
+HPC Tools, Universidade da Coruña, 2026.
+
+\bibitem{profiling}
+D. Andrade and E. J. Padrón,
+HPC Tools course material: profiling tools,
+Universidade da Coruña, 2026--2027.
+
+\bibitem{intel}
+D. Andrade and E. J. Padrón,
+HPC Tools course material: Intel profiling tools,
+Universidade da Coruña, 2026--2027.
+
+\bibitem{vectorization}
+D. Andrade and E. J. Padrón,
+HPC Tools course material: auto-vectorization,
+Universidade da Coruña, 2026--2027.
+
+\bibitem{compiler}
+D. Andrade and E. J. Padrón,
+HPC Tools course material: compiler optimization,
+Universidade da Coruña, 2026--2027.
+
+\bibitem{ft3}
+CESGA,
+\textit{Finis Terrae III User Guide}.
+
+\end{thebibliography}
+
+\end{document}
